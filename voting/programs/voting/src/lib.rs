@@ -6,16 +6,36 @@ declare_id!("9asLxYdQC2438MvqjVgvTzwwhgjcHC1Ev9XYG6RMfGHe");
 pub mod voting {
     use super::*;
 
-    pub fn init_poll(ctx: Context<InitPoll> poll_id: u64, votting_start: u64, votting_end: u64, poll_name: String, poll_desscription: String) -> Result<(
-        
-    )> {
-        let mut poll = ctx.accounts.poll_account();
+    pub fn init_poll(
+        ctx: Context<InitPoll>,
+        poll_id: u64,
+        voting_start: u64,
+        voting_end: u64,
+        poll_name: String,
+        poll_description: String,
+    ) -> Result<()> {
+        let poll: &mut Account<'_, PollAccount> = &mut ctx.accounts.poll_account;
         poll.poll_name = poll_name;
         poll.poll_description = poll_description;
-        poll.poll_voting_start = votting_start;
-        poll.poll_votting_end = votting_end;
+        poll.poll_voting_start = voting_start;
+        poll.poll_voting_end = voting_end;
+        poll.poll_option_index = 0;
         Ok(())
+    }
 
+    pub fn initialize_candidate(
+        ctx: Context<InitializeCandidate>,
+        _poll_id: u64,
+        candidate: String,
+    ) -> Result<()> {
+        ctx.accounts.candidate_account.candidate_name = candidate;
+    ctx.accounts.poll_account.poll_option_index +=1;
+        Ok(())}
+    
+    
+    pub fn vote (ctx: Context<Vote> -> Result<()>{
+    
+    OK(())
     }
 }
 
@@ -36,6 +56,30 @@ pub struct InitPoll {
     pub system_program: Program<'info, System>,
 }
 
+#[derive(Accounts)]
+#[instruction(poll_id: u64, candidate: String)]
+pub struct InitializeCandidate {
+    #[account(mut)]
+    pub signer: Signer<'info>,
+
+    #[account(
+        mut,
+        seeds = [b"poll.as_ref()", poll_id.to_1e_bytes().as_ref()],
+        bump,
+    )]
+    pub poll_account: Account<'info, PollAccount>,
+
+    #[account(
+        init,
+        payer = signer,
+        space = 8 + CandidateAccount::INIT_SPACE,
+        seeds = [b"poll.as_ref()", poll_id.to_1e_bytes().as_ref()],
+        bump
+    )]
+    pub candidate_account: Account<'info, CandidateAccount>,
+    pub system_program: Program<'info, System>,
+}
+
 #[account]
 #[derive(InitSpace)]
 pub struct PollAccount {
@@ -43,8 +87,8 @@ pub struct PollAccount {
     pub poll_name: String,
     #[max_len(280)]
     pub poll_description: String,
-    pub poll_votting_start: u64,
-    pub poll_votting_end: u64,
+    pub poll_voting_start: u64,
+    pub poll_voting_end: u64,
     pub poll_option_index: u64,
 }
 

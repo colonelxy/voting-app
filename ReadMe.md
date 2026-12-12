@@ -1,2 +1,2 @@
-video  
-56.31 mins
+video  time
+1.00.31 
