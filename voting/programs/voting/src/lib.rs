@@ -29,31 +29,31 @@ pub mod voting {
         candidate: String,
     ) -> Result<()> {
         ctx.accounts.candidate_account.candidate_name = candidate;
-    ctx.accounts.poll_account.poll_option_index +=1;
-        Ok(())}
-    
-    
-    pub fn vote (ctx: Context<Vote>, _poll_id:u64, _candidate: String) -> Result<()>{
+        ctx.accounts.poll_account.poll_option_index += 1;
+        Ok(())
+    }
+
+    pub fn vote(ctx: Context<Vote>, _poll_id: u64, _candidate: String) -> Result<()> {
         let candidate = &mut ctx.accounts.candidate_account;
-        let time = Clock::get()?.unix_timestamp;
+        let current_time = Clock::get()?.unix_timestamp;
 
         if current_time > (ctx.accounts.poll_account.poll_voting_end as i64) {
             return Err(ErrorCode::VotingEnded.into());
         }
 
-        if current_time <=(ctx.accounts.poll_account.poll_voting_start as i64) {
+        if current_time <= (ctx.accounts.poll_account.poll_voting_start as i64) {
             return Err(ErrorCode::VotingNotStarted.into());
         }
 
-        candidate.candidate_votes +=1;
-    
-    OK(())
-    }
+        candidate.candidate_votes += 1;
 
+        Ok(())
+    }
+}
 
 #[derive(Accounts)]
 #[instruction(poll_id: u64)]
-pub struct InitPoll {
+pub struct InitPoll<'info> {
     #[account(mut)]
     pub signer: Signer<'info>,
 
@@ -61,7 +61,7 @@ pub struct InitPoll {
         init,
         payer = signer,
         space = 8 + PollAccount::INIT_SPACE,
-        seeds = [b"poll.as_ref()", poll_id.to_1e_bytes().as_ref()],
+        seeds = [b"poll.as_ref()", poll_id.to_le_bytes().as_ref()],
         bump
     )]
     pub poll_account: Account<'info, PollAccount>,
@@ -70,24 +70,51 @@ pub struct InitPoll {
 
 #[derive(Accounts)]
 #[instruction(poll_id: u64, candidate: String)]
-pub struct Vote {
+pub struct InitializeCandidate<'info> {
     #[account(mut)]
     pub signer: Signer<'info>,
 
     #[account(
         mut,
-        seeds = [b"poll.as_ref()", poll_id.to_1e_bytes().as_ref()],
+        seeds = [b"poll", poll_id.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub poll_account: Account<'info, PollAccount>,
+
+    #[account(
+        init,
+        payer = signer,
+        space = 8 + CandidateAccount::INIT_SPACE,
+        seeds = [
+            b"candidate",
+            poll_id.to_le_bytes().as_ref(),
+            candidate.as_bytes()
+        ],
+        bump
+    )]
+    pub candidate_account: Account<'info, CandidateAccount>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(poll_id: u64, candidate: String)]
+pub struct Vote<'info> {
+    #[account(mut)]
+    pub signer: Signer<'info>,
+
+    #[account(
+        mut,
+        seeds = [b"poll.as_ref()", poll_id.to_le_bytes().as_ref()],
         bump,
     )]
     pub poll_account: Account<'info, PollAccount>,
 
     #[account(
         mut,
-        seeds = [b"poll.as_ref()", poll_id.to_1e_bytes().as_ref()],
+        seeds = [ b"candidate",poll_id.to_le_bytes().as_ref(), candidate.as_ref()],
         bump
     )]
     pub candidate_account: Account<'info, CandidateAccount>,
-   
 }
 
 #[account]
@@ -108,17 +135,12 @@ pub struct CandidateAccount {
     #[max_len(32)]
     pub candidate_name: String,
     pub candidate_votes: u64,
+}
 
-    #[error_code]
-    pub enum ErrorCode{
-        #[msg("Voting period has ended")],
-        VotingEnded,
-        #[msg("Voting period has not started yet")],
-        VotingNotStarted,
-        #[msg("Invalid cadidate")],
-        InvalidCandidate,
-        #[msg("Invalid poll id")],
-        InvalidPollId,
-
-    }
+#[error_code]
+pub enum ErrorCode {
+    #[msg("Voting period has ended")]
+    VotingEnded,
+    #[msg("Voting period has not started yet")]
+    VotingNotStarted,
 }

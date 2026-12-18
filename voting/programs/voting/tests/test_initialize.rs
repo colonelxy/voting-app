@@ -1,4 +1,3 @@
-
 use {
     anchor_lang::{
         prelude::Pubkey,
@@ -13,66 +12,58 @@ use {
 };
 
 #[test]
-fn test_initialize() {
+fn test_init_poll() {
     let program_id = voting::id();
     let payer = Keypair::new();
-    let counter = Pubkey::find_program_address(
-        &[voting::constants::COUNTER_SEED],
+    let poll_id = 42_u64;
+    let poll_account = Pubkey::find_program_address(
+        &[b"poll.as_ref()", poll_id.to_le_bytes().as_ref()],
         &program_id,
     )
     .0;
+
     let mut svm = LiteSVM::new();
-    let bytes = include_bytes!(concat!(
+    let program_bytes = include_bytes!(concat!(
         env!("CARGO_TARGET_TMPDIR"),
         "/../deploy/voting.so"
     ));
-    svm.add_program(program_id, bytes).unwrap();
+    svm.add_program(program_id, program_bytes).unwrap();
     svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
 
-    let instruction = Instruction::new_with_bytes(
+    let instruction = Instruction {
         program_id,
-        &voting::instruction::Initialize {}.data(),
-        voting::accounts::Initialize {
-            payer: payer.pubkey(),
-            counter,
+        accounts: voting::accounts::InitPoll {
+            signer: payer.pubkey(),
+            poll_account,
             system_program: system_program::ID,
         }
         .to_account_metas(None),
-    );
-
-    let blockhash = svm.latest_blockhash();
-    let msg = Message::new_with_blockhash(&[instruction], Some(&payer.pubkey()), &blockhash);
-    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&payer]).unwrap();
-
-    let res = svm.send_transaction(tx);
-    assert!(res.is_ok());
-
-    let counter_account = svm.get_account(&counter).unwrap();
-    let mut data: &[u8] = &counter_account.data;
-    let counter_state = voting::state::Counter::try_deserialize(&mut data).unwrap();
-    assert_eq!(counter_state.count, 0);
-    assert_eq!(counter_state.authority, payer.pubkey());
-
-    let instruction = Instruction::new_with_bytes(
-        program_id,
-        &voting::instruction::Increment {}.data(),
-        voting::accounts::Increment {
-            counter,
-            authority: payer.pubkey(),
+        data: voting::instruction::InitPoll {
+            poll_id,
+            voting_start: 100,
+            voting_end: 200,
+            poll_name: "Test poll".to_owned(),
+            poll_description: "A poll used by the initialization test".to_owned(),
         }
-        .to_account_metas(None),
-    );
+        .data(),
+    };
 
     let blockhash = svm.latest_blockhash();
-    let msg = Message::new_with_blockhash(&[instruction], Some(&payer.pubkey()), &blockhash);
-    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&payer]).unwrap();
+    let message = Message::new_with_blockhash(&[instruction], Some(&payer.pubkey()), &blockhash);
+    let transaction =
+        VersionedTransaction::try_new(VersionedMessage::Legacy(message), &[&payer]).unwrap();
 
-    let res = svm.send_transaction(tx);
-    assert!(res.is_ok());
+    svm.send_transaction(transaction).unwrap();
 
-    let counter_account = svm.get_account(&counter).unwrap();
-    let mut data: &[u8] = &counter_account.data;
-    let counter_state = voting::state::Counter::try_deserialize(&mut data).unwrap();
-    assert_eq!(counter_state.count, 1);
-    assert_eq!(counter_state.authority, payer.pubkey());
+    let poll = svm.get_account(&poll_account).unwrap();
+    let mut data = poll.data.as_slice();
+    let poll_state = voting::PollAccount::try_deserialize(&mut data).unwrap();
+    assert_eq!(poll_state.poll_name, "Test poll");
+    assert_eq!(
+        poll_state.poll_description,
+        "A poll used by the initialization test"
+    );
+    assert_eq!(poll_state.poll_voting_start, 100);
+    assert_eq!(poll_state.poll_voting_end, 200);
+    assert_eq!(poll_state.poll_option_index, 0);
 }
